@@ -1,0 +1,398 @@
+{
+  "name": "voice-book-appointment",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "voice-book-appointment",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "cde6f3c4-4d90-4fa0-9e19-55c245b9db96",
+      "name": "Webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2.1,
+      "position": [
+        0,
+        0
+      ],
+      "webhookId": "27119ef1-0d61-4f80-9d3c-03bfa65c443e"
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "const body = $input.item.json.body || $input.item.json;\n\nlet toolCallId = null;\nlet customer_name = null;\nlet customer_phone = null;\nlet service_type = null;\nlet barber_name = null;\nlet datetime = null;\n\nconst toolCallsArray = body?.message?.toolCalls || body?.message?.toolCallList;\n\nif (Array.isArray(toolCallsArray) && toolCallsArray.length > 0) {\n  const toolCall = toolCallsArray[0];\n  let args = toolCall?.function?.arguments || {};\n  if (typeof args === 'string') {\n    try { args = JSON.parse(args); } catch (e) { args = {}; }\n  }\n  toolCallId = toolCall?.id || null;\n  customer_name = args?.customer_name || null;\n  customer_phone = args?.customer_phone || null;\n  service_type = args?.service_type || null;\n  barber_name = args?.barber_name || null;\n  datetime = args?.datetime || null;\n} else {\n  toolCallId = body?.toolCallId || 'test-no-id';\n  customer_name = body?.customer_name || null;\n  customer_phone = body?.customer_phone || null;\n  service_type = body?.service_type || null;\n  barber_name = body?.barber_name || null;\n  datetime = body?.datetime || null;\n}\n\nreturn {\n  toolCallId,\n  customer_name,\n  customer_phone,\n  service_type,\n  barber_name,\n  datetime,\n  _debug_raw_body: body\n};"
+      },
+      "id": "c07e6dd3-d6a8-4a54-b253-1882d0a5b36b",
+      "name": "Extract Fields",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        224,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "SELECT id FROM customers WHERE phone = '{{ $('Extract Fields').item.json.customer_phone }}' LIMIT 1",
+        "options": {}
+      },
+      "id": "9eab6473-a575-4cad-8dd5-0f48853f9a6c",
+      "name": "Find or Create Customer",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.7,
+      "position": [
+        448,
+        0
+      ],
+      "alwaysOutputData": true,
+      "credentials": {
+        "postgres": {
+          "id": "ljTLyg3aRb1AcMqV",
+          "name": "Postgres account"
+        }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "has-id",
+              "leftValue": "={{ $json.id ? \"yes\" : \"no\" }}",
+              "rightValue": "yes",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "looseTypeValidation": true,
+        "options": {}
+      },
+      "id": "a58c557f-be3b-4307-8b96-e06a2ccab2ef",
+      "name": "Customer Exists?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.3,
+      "position": [
+        672,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "return { customer_id: $input.item.json.id };"
+      },
+      "id": "b2978129-51a3-416c-b1f6-a481e941dd2f",
+      "name": "Normalize Customer",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1120,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "INSERT INTO customers (phone, name, first_visit_at, created_at) VALUES ('{{ $('Extract Fields').item.json.customer_phone }}', '{{ $('Extract Fields').item.json.customer_name }}', now(), now()) RETURNING id",
+        "options": {}
+      },
+      "id": "01c94784-b203-47aa-9112-097ba1cee6c1",
+      "name": "Create Customer",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.7,
+      "position": [
+        896,
+        80
+      ],
+      "credentials": {
+        "postgres": {
+          "id": "ljTLyg3aRb1AcMqV",
+          "name": "Postgres account"
+        }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "SELECT id, duration_min, price_eur FROM services WHERE name ILIKE '%{{ $('Extract Fields').item.json.service_type }}%' LIMIT 1",
+        "options": {}
+      },
+      "id": "2cd15213-ae24-4d23-8a73-f22fd8e9336c",
+      "name": "Find Service",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.7,
+      "position": [
+        1344,
+        0
+      ],
+      "credentials": {
+        "postgres": {
+          "id": "ljTLyg3aRb1AcMqV",
+          "name": "Postgres account"
+        }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "{{ $('Extract Fields').item.json.barber_name ? \"SELECT id, calendar_id FROM barbers WHERE name ILIKE '%\" + $('Extract Fields').item.json.barber_name + \"%' LIMIT 1\" : \"SELECT id, calendar_id FROM barbers WHERE active = true LIMIT 1\" }}",
+        "options": {}
+      },
+      "id": "3b88f749-daae-42b7-9f76-3052d1b1b424",
+      "name": "Find Barber",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.7,
+      "position": [
+        1568,
+        0
+      ],
+      "credentials": {
+        "postgres": {
+          "id": "ljTLyg3aRb1AcMqV",
+          "name": "Postgres account"
+        }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "const start = $('Extract Fields').item.json.datetime;\nconst duration = Number($('Find Service').item.json.duration_min) || 30;\nconst startDate = new Date(start);\nconst endDate = new Date(startDate.getTime() + duration * 60000);\nreturn {\n  start_time: startDate.toISOString(),\n  end_time: endDate.toISOString(),\n  duration_min: duration,\n};"
+      },
+      "id": "8920094e-7d95-4614-9d3e-2e5db3114a79",
+      "name": "Calc End Time",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1792,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "calendar": {
+          "__rl": true,
+          "mode": "id",
+          "value": "={{ $('Find Barber').item.json.calendar_id }}"
+        },
+        "start": "={{ $('Extract Fields').item.json.datetime }}",
+        "end": "={{ $('Calc End Time').item.json.end_time }}",
+        "additionalFields": {
+          "summary": "={{ $('Extract Fields').item.json.service_type }} - {{ $('Extract Fields').item.json.customer_name }}"
+        }
+      },
+      "id": "5f3b4ac8-4270-44b1-bdb0-472d5ab18496",
+      "name": "Create Calendar Event",
+      "type": "n8n-nodes-base.googleCalendar",
+      "typeVersion": 1.3,
+      "position": [
+        2016,
+        0
+      ],
+      "credentials": {
+        "googleCalendarOAuth2Api": {
+          "id": "dNDBFB9B3HfKTLP7",
+          "name": "Google Calendar (Barbershop)"
+        }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "INSERT INTO bookings (customer_id, barber_id, service_id, start_time, end_time, status, source_channel, calendar_event_id, created_at) VALUES ({{ $('Normalize Customer').item.json.customer_id }}, {{ $('Find Barber').item.json.id }}, {{ $('Find Service').item.json.id }}, '{{ $('Calc End Time').item.json.start_time }}', '{{ $('Calc End Time').item.json.end_time }}', 'confirmed', 'phone', '{{ $('Create Calendar Event').item.json.id }}', now())",
+        "options": {}
+      },
+      "id": "3681a17a-f6ac-44d1-956e-b6473b330064",
+      "name": "Insert Booking",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.7,
+      "position": [
+        2240,
+        0
+      ],
+      "credentials": {
+        "postgres": {
+          "id": "ljTLyg3aRb1AcMqV",
+          "name": "Postgres account"
+        }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={\n  \"results\": [\n    {\n      \"toolCallId\": \"{{ $('Extract Fields').item.json.toolCallId }}\",\n      \"result\": \"You're all set — {{ $('Extract Fields').item.json.service_type }} with {{ $('Extract Fields').item.json.barber_name }} on {{ $('Extract Fields').item.json.datetime }}. See you then!\"\n    }\n  ]\n}",
+        "options": {
+          "responseCode": 200
+        }
+      },
+      "id": "2cc0c4d3-b2c2-420f-b279-089726505679",
+      "name": "Respond to Webhook",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.5,
+      "position": [
+        2464,
+        0
+      ]
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Webhook": {
+      "main": [
+        [
+          {
+            "node": "Extract Fields",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Extract Fields": {
+      "main": [
+        [
+          {
+            "node": "Find or Create Customer",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Find or Create Customer": {
+      "main": [
+        [
+          {
+            "node": "Customer Exists?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Customer Exists?": {
+      "main": [
+        [
+          {
+            "node": "Normalize Customer",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Create Customer",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Normalize Customer": {
+      "main": [
+        [
+          {
+            "node": "Find Service",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Create Customer": {
+      "main": [
+        [
+          {
+            "node": "Normalize Customer",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Find Service": {
+      "main": [
+        [
+          {
+            "node": "Find Barber",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Find Barber": {
+      "main": [
+        [
+          {
+            "node": "Calc End Time",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Calc End Time": {
+      "main": [
+        [
+          {
+            "node": "Create Calendar Event",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Create Calendar Event": {
+      "main": [
+        [
+          {
+            "node": "Insert Booking",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Insert Booking": {
+      "main": [
+        [
+          {
+            "node": "Respond to Webhook",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": true,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate"
+  },
+  "versionId": "02df6ce2-0f3c-4eee-97cf-71b0606623e3",
+  "meta": {
+    "instanceId": "937fa83e8d754fdb3079fc0bc383d22bb44d063ce2ac9fe9a2f377c490057c83"
+  },
+  "nodeGroups": [],
+  "id": "aN6kFBC9GtixNcPS",
+  "tags": []
+}

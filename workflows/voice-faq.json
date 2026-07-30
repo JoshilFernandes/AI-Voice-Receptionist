@@ -1,0 +1,195 @@
+{
+  "name": "voice-faq",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "voice-faq",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "e452b00b-1b68-4758-a875-4d68a79f0d3f",
+      "name": "Webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2.1,
+      "position": [
+        0,
+        0
+      ],
+      "webhookId": "193db66c-bf1c-484d-973f-66903ed7fb6c"
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "const body = $input.item.json.body || $input.item.json;\n\nlet toolCallId = null;\nlet question = null;\n\nconst toolCallsArray = body?.message?.toolCalls || body?.message?.toolCallList;\n\nif (Array.isArray(toolCallsArray) && toolCallsArray.length > 0) {\n  const toolCall = toolCallsArray[0];\n  let args = toolCall?.function?.arguments || {};\n  if (typeof args === 'string') {\n    try { args = JSON.parse(args); } catch (e) { args = {}; }\n  }\n  toolCallId = toolCall?.id || null;\n  question = args?.question || null;\n} else {\n  toolCallId = body?.toolCallId || 'test-no-id';\n  question = body?.question || null;\n}\n\nif (!question) {\n  throw new Error('question is missing from the incoming payload — check the test payload or Vapi tool call sent a value for it.');\n}\n\nreturn { toolCallId, question };"
+      },
+      "id": "86e2296e-dd26-404f-9b8b-37bede8dc00e",
+      "name": "Extract Fields",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        224,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "SELECT question, answer FROM faq_entries WHERE shop_id = (SELECT id FROM shops LIMIT 1)",
+        "options": {}
+      },
+      "id": "46d34c8c-8f43-4b95-a3c0-a6314da3c151",
+      "name": "Get FAQ Entries",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.7,
+      "position": [
+        448,
+        0
+      ],
+      "credentials": {
+        "postgres": {
+          "id": "ljTLyg3aRb1AcMqV",
+          "name": "Postgres account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const allItems = $input.all();\nconst faqText = allItems.map(item =>\n  `Q: ${item.json.question}\\nA: ${item.json.answer}`\n).join('\\n\\n');\n\nreturn {\n  faq_context: faqText,\n  question: $('Extract Fields').item.json.question,\n  toolCallId: $('Extract Fields').item.json.toolCallId\n};"
+      },
+      "id": "646d0121-d357-4417-a9f1-04ab07a75e99",
+      "name": "Format FAQ Context",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        672,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "modelId": {
+          "__rl": true,
+          "mode": "list",
+          "value": "models/gemini-3-flash-preview",
+          "cachedResultName": "gemini-3-flash-preview"
+        },
+        "messages": {
+          "values": [
+            {
+              "content": "={{ $json.question }}"
+            }
+          ]
+        },
+        "builtInTools": {},
+        "options": {
+          "systemMessage": "=You are answering a phone customer's question for a barbershop, using ONLY the\nFAQ context provided below. Answer in one or two short spoken sentences, in the\nsame language the question was asked in (German or English). If nothing in the\nFAQ context answers the question, say clearly that you're not sure and the\nowner will follow up — do not guess or invent an answer.\n\nFAQ Context:\n{{ $json.faq_context }}",
+          "maxOutputTokens": 200,
+          "temperature": 0.3,
+          "thinkingBudget": 0
+        }
+      },
+      "id": "61fc5dff-c698-45b3-923e-c159fb8c98cd",
+      "name": "Answer With Claude",
+      "type": "@n8n/n8n-nodes-langchain.googleGemini",
+      "typeVersion": 1.2,
+      "position": [
+        896,
+        0
+      ],
+      "credentials": {
+        "googlePalmApi": {
+          "id": "m6TDF0TrIIEuM4B7",
+          "name": "Google Gemini(PaLM) Api account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({ results: [ { toolCallId: $('Format FAQ Context').item.json.toolCallId, result: (($json.content && $json.content.parts ? $json.content.parts : []).filter(p => p && p.text).map(p => p.text).join(' ')).replace(/[\\r\\n]+/g, ' ').replace(/\\s+/g, ' ').trim() } ] }) }}",
+        "options": {
+          "responseCode": 200
+        }
+      },
+      "id": "f29f8a42-c583-4ecd-b423-7e1fa12ad3f2",
+      "name": "Respond to Webhook",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.5,
+      "position": [
+        1120,
+        0
+      ]
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Webhook": {
+      "main": [
+        [
+          {
+            "node": "Extract Fields",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Extract Fields": {
+      "main": [
+        [
+          {
+            "node": "Get FAQ Entries",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get FAQ Entries": {
+      "main": [
+        [
+          {
+            "node": "Format FAQ Context",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Format FAQ Context": {
+      "main": [
+        [
+          {
+            "node": "Answer With Claude",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Answer With Claude": {
+      "main": [
+        [
+          {
+            "node": "Respond to Webhook",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": true,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate"
+  },
+  "versionId": "26c0e5d6-73f2-4492-8781-48b98aad5bd1",
+  "meta": {
+    "instanceId": "937fa83e8d754fdb3079fc0bc383d22bb44d063ce2ac9fe9a2f377c490057c83"
+  },
+  "nodeGroups": [],
+  "id": "d6lIMIAxeo98r1CB",
+  "tags": []
+}

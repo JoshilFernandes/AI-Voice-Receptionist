@@ -1,0 +1,229 @@
+{
+  "name": "voice-take-message",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "voice-take-message",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "ce45e067-b59f-4566-bc15-ddf2329d3f9a",
+      "name": "Webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2.1,
+      "position": [
+        0,
+        0
+      ],
+      "webhookId": "c06d7bef-18f1-427e-a33e-0becea1d8af1"
+    },
+    {
+      "parameters": {
+        "jsCode": "const body = $input.item.json.body || $input.item.json;\n\nlet toolCallId = null;\nlet customer_name = null;\nlet customer_phone = null;\nlet messageText = null;\n\n// Case 1: real call shape — message.toolCalls[0].function.arguments\nconst toolCallsArray = body?.message?.toolCalls || body?.message?.toolCallList;\n\nif (Array.isArray(toolCallsArray) && toolCallsArray.length > 0) {\n  const toolCall = toolCallsArray[0];\n  let args = toolCall?.function?.arguments || {};\n  if (typeof args === 'string') {\n    try { args = JSON.parse(args); } catch (e) { args = {}; }\n  }\n  toolCallId = toolCall?.id || null;\n  customer_name = args?.customer_name || null;\n  customer_phone = args?.customer_phone || null;\n  messageText = args?.message || null;\n\n} else {\n  // Case 2: flat dashboard-test shape — fields directly on body\n  toolCallId = body?.toolCallId || 'test-no-id';\n  customer_name = body?.customer_name || null;\n  customer_phone = body?.customer_phone || null;\n  messageText = body?.message || null;\n}\n\nreturn {\n  toolCallId,\n  customer_name,\n  customer_phone,\n  message: messageText,\n  _debug_raw_body: body\n};"
+      },
+      "id": "a6db5282-b731-46e7-8988-192c371b51bb",
+      "name": "Extract Fields",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        224,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "schema": {
+          "__rl": true,
+          "mode": "name",
+          "value": "public"
+        },
+        "table": {
+          "__rl": true,
+          "mode": "name",
+          "value": "conversations"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "channel": "phone",
+            "direction": "inbound",
+            "message_text": "={{ $json.message }}",
+            "intent_detected": "needs_callback"
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "id",
+              "displayName": "id",
+              "required": false,
+              "defaultMatch": true,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "shop_id",
+              "displayName": "shop_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "customer_id",
+              "displayName": "customer_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "channel",
+              "displayName": "channel",
+              "required": true,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "direction",
+              "displayName": "direction",
+              "required": true,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "message_text",
+              "displayName": "message_text",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "intent_detected",
+              "displayName": "intent_detected",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "handled_by",
+              "displayName": "handled_by",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "created_at",
+              "displayName": "created_at",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "dateTime",
+              "canBeUsedToMatch": true,
+              "removed": false
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {}
+      },
+      "id": "7f73c2e2-2f70-4b56-a2f0-ce171f0ebace",
+      "name": "Insert Conversation",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.7,
+      "position": [
+        448,
+        0
+      ],
+      "credentials": {
+        "postgres": {
+          "id": "ljTLyg3aRb1AcMqV",
+          "name": "Postgres account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({ results: [ { toolCallId: $('Extract Fields').item.json.toolCallId, result: \"Got it, I've noted your message and the owner will call you back soon.\" } ] }) }}",
+        "options": {
+          "responseCode": 200
+        }
+      },
+      "id": "e39e2548-ab0a-4914-8e05-9b5dfe9b242a",
+      "name": "Respond to Webhook",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.5,
+      "position": [
+        672,
+        0
+      ]
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Webhook": {
+      "main": [
+        [
+          {
+            "node": "Extract Fields",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Extract Fields": {
+      "main": [
+        [
+          {
+            "node": "Insert Conversation",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Insert Conversation": {
+      "main": [
+        [
+          {
+            "node": "Respond to Webhook",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": true,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate"
+  },
+  "versionId": "76f4836a-ebe1-4c30-bcf7-95d8f3226d5a",
+  "meta": {
+    "instanceId": "937fa83e8d754fdb3079fc0bc383d22bb44d063ce2ac9fe9a2f377c490057c83"
+  },
+  "nodeGroups": [],
+  "id": "NOuvKqF8V60V2S9W",
+  "tags": []
+}
